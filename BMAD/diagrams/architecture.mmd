@@ -1,0 +1,15 @@
+graph TD
+    User[User / Agent] -->|HTTP/WebSocket| Nginx[Load Balancer / Nginx]
+    Nginx -->|Traffic| Rails[Rails App (API + Web)]
+    Nginx -->|Assets| Vite[Vite Dev Server / CDN]
+    
+    Rails -->|Reads/Writes| DB[(PostgreSQL)]
+    Rails -->|Jobs| Redis[(Redis)]
+    
+    Redis -->|Process Jobs| Sidekiq[Sidekiq Worker]
+    Sidekiq -->|Updates| DB
+    Sidekiq -->|Emails| SMTP[SMTP Server]
+    Sidekiq -->|Webhooks| ExtServices[External Services (Slack, Webhooks)]
+    
+    Rails -->|Real-time Events| ActionCable[ActionCable WebSocket]
+    ActionCable -.->|Subscribes| Redis

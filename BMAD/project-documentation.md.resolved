@@ -1,0 +1,159 @@
+# Chatwoot Project Documentation
+
+## 1. System Overview
+**Purpose**: Chatwoot is an open-source, self-hosted customer support platform designed as an alternative to Intercom, Zendesk, and Salesforce Service Cloud. It centralizes customer conversations from various channels (Email, WhatsApp, Facebook, etc.) into a single dashboard.
+
+**Target Users**: 
+- **Customer Support Teams**: To manage and reply to customer queries.
+- **Businesses**: To provide omnichannel support and automate workflows.
+- **Developers**: Integration of chat widgets and custom bots.
+
+**Core Value Proposition**:
+- **Omnichannel Support**: Unified inbox for all communication channels.
+- **Self-Hosted Data Control**: Full ownership of customer data.
+- **AI Integration**: "Captain" AI agent for automated responses.
+
+## 2. Setup & Installation
+**Prerequisites**:
+- **Ruby**: v3.4.4
+- **Node.js**: v24.x (as per package.json engines)
+- **PostgreSQL**: Database
+- **Redis**: Background jobs and caching
+- **Yarn/PNPM**: Package manager (pnpm v10.x used)
+
+**Installation Steps**:
+1. **Clone Repository**: `git clone <repo_url>`
+2. **Install Ruby Gems**: `bundle install`
+3. **Install JS Dependencies**: `pnpm install`
+4. **Database Setup**: `rails db:create db:schema:load`
+5. **Environment Configuration**: Copy [.env.example](file:///c:/Training/MyProject_Jhansi/.env.example) to `.env` and configure database/redis URLs.
+
+**Running the App**:
+- **Development Server**: `bin/dev` or `foreman start -f Procfile.dev`
+- **Tests**: `bundle exec rspec` (Backend), `pnpm test` (Frontend)
+
+## 3. Architecture
+**High-Level Overview**:
+Chatwoot is a monolithic application following the MVC pattern on the backend (Rails) with a rich client-side Single Page Application (SPA) on the frontend (Vue.js).
+
+**Components**:
+- **Backend**: Ruby on Rails API. Handles business logic, database interactions, authentication (Devise/Token), and background jobs (Sidekiq).
+- **Frontend**: Vue.js 3 application built with Vite. Communicates with the Rails API via REST endpoints.
+- **Database**: PostgreSQL for persistent storage.
+- **Pub/Sub**: Redis used for Sidekiq queues and ActionCable (WebSocket) pub/sub for real-time updates.
+
+**Data Flow Diagram**:
+
+```mermaid
+graph TD
+    User[User/Browser] -->|HTTP/WebSocket| LoadBalancer
+    LoadBalancer --> Rails[Rails Application Server]
+    Rails -->|Read/Write| DB[(PostgreSQL)]
+    Rails -->|Cache/Jobs| Redis[(Redis)]
+    Rails -->|Async Jobs| Sidekiq[Sidekiq Worker]
+    Sidekiq -->|Read/Write| DB
+    Sidekiq -->|Updates| Redis
+    
+    subgraph Frontend
+    VueApp[Vue.js SPA] -->|API Calls| Rails
+    ChatWidget[Embeddable Widget] -->|API Calls| Rails
+    end
+```
+
+## 4. Code Structure
+**Root Directory**:
+- `app/`: Core application code.
+- [config/](file:///c:/Training/MyProject_Jhansi/.editorconfig): Configuration files (Routes, Database, Environment).
+- `db/`: Database migrations and schema.
+- [spec/](file:///c:/Training/MyProject_Jhansi/.rspec): RSpec tests.
+- `docs/`: (Currently empty/outdated, see online docs).
+- `swagger/`: OpenAPI definitions.
+
+**The "Brain" Locations**:
+- **Backend Logic**: 
+    - `app/controllers/api/`: REST API endpoints.
+    - `app/models/`: ActiveRecord models and data logic.
+    - `app/services/`: Complex business logic (e.g., Message processing, integration hooks).
+    - `app/jobs/`: Background workers.
+- **Frontend Logic**:
+    - `app/javascript/dashboard/`: Main Admin/Agent Dashboard application (Vue.js).
+    - `app/javascript/widget/`: The embeddable chat widget code.
+    - `app/javascript/sdk/`: JavaScript SDK for integrations.
+
+## 5. API Reference
+The API is documented using Swagger/OpenAPI.
+**Documentation Source**: `swagger/index.yml` and `swagger.json`.
+
+**Key Endpoint Groups**:
+- **Authentication**: `POST /auth/sign_in`, `DELETE /auth/sign_out`
+- **Accounts**: `POST /api/v1/accounts` (Create account), `GET /api/v1/accounts/{id}`
+- **Inboxes**: Manage channels (Website, Facebook, etc.)
+- **Conversations**: List, Create, and Reply to conversations.
+- **Messages**: `POST /api/v1/conversations/{conversation_id}/messages`
+- **Contacts**: Manage user profiles.
+
+**Authentication**:
+Uses `api_access_token` header or standard Devise session cookies. There are three types of tokens:
+1. `userApiKey`: Standard user access.
+2. `agentBotApiKey`: For bot integrations.
+3. `platformAppApiKey`: For platform-level management.
+
+## 6. Real-World Workflows
+
+### 1. Creating a New Account
+**Flow**: User signs up -> `AccountsController#create` -> `AccountBuilder` Service
+**Steps**:
+1. **Client**: POST `api/v1/accounts` with `account_name`, `email`, `password`.
+2. **Controller**: Checks `check_signup_enabled` and verifies Captcha.
+3. **Service (`AccountBuilder`)**:
+    - Creates `User` record.
+    - Creates `Account` record.
+    - Associates User with Account via `AccountUser` (admin role).
+    - Triggers `on_create_account` callbacks.
+4. **Response**: Returns User and Account details with Auth headers.
+
+### 2. Sending a Message
+**Flow**: Agent replies -> `MessagesController#create` -> `MessageBuilder`? (Presumed)
+**Steps**:
+1. **Client**: POST `api/v1/conversations/{id}/messages` with `content`.
+2. **Controller**: Authenticates user, Authorization check (Pundit).
+3. **Logic**:
+    - Creates `Message` object.
+    - Broadcasts to ActionCable (real-time update to UI).
+    - Triggers Webhooks (if configured).
+    - Sends Email notification (if user offline).
+4. **Response**: JSON representation of the created message.
+
+## 7. Dependency Graph
+**Backend (Ruby/Rails)**:
+- **`rails` (~> 7.1)**: Core framework.
+- **`web-push` / `fcm`**: Push notifications.
+- **`sidekiq`**: Background processing (critical for messaging).
+- **`devise` / `devise_token_auth`**: Authentication.
+- **`pundit`**: Authorization policies.
+- **`azure-storage-blob`**: Patched version used (original unmaintained).
+- **`openai` / `ruby_llm`**: AI features.
+
+**Frontend (Node/Vue)**:
+- **`vue` (^3.5)**: Core framework.
+- **`vite`**: Build tool (replaced Webpacker).
+- **`tailwindcss`**: Styling.
+- **`pinia`**: State management (Vuex replacement).
+- **`prosemirror`**: Rich text editor for chat.
+
+**Runtime**:
+- **PostgreSQL**: Primary data store.
+- **Redis**: Caching, Session store, Sidekiq queues.
+
+## 8. Technical Debt (Brownfield Analysis)
+**Code Smells & Issues**:
+1. **Unmaintained Dependencies**: `Gemfile` explicitly notes `azure-storage-blob` is "original gem isn't maintained actively", requiring a fork (`chatwoot/azure-storage-ruby`).
+2. **Enterprise Module Pattern**: Use of `prepend_mod_with` suggests a custom module loading system for Enterprise features which can make debugging tracebacks difficult (`Api::V1::AccountsController.prepend_mod_with`).
+3. **Mixed State Management**: `package.json` lists both `vuex` (~4.1.0) and `pinia` (^3.0.4), indicating an incomplete migration from Vuex to Pinia.
+4. **High Node Version Requirement**: Engines specify `"node": "24.x"`. This is unusually high (future version?) or specific, potentially causing environment setup friction if not strictly managed via tools like `nvm` or Docker.
+5. **Complex `app/` Structure**: The `app/javascript` folder is massive (4000+ items), indicating the frontend is a very heavy application living inside the Rails repository (Monorepo-ish structure). Separation of concerns could be improved.
+
+**Modernization Paths**:
+- **Complete Pinia Migration**: Remove Vuex dependency.
+- **Dependency Audit**: Review the Azure Storage fork strategy; consider migrating to the official Azure SDK if possible.
+- **Frontend Decoupling**: Consider moving the `app/javascript` frontend into a separate repository if build times or complexity become unmanageable.
